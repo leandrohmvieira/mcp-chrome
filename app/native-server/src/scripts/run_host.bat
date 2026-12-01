@@ -21,6 +21,12 @@ for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format 'yyyyMMdd_HHmms
 set "WRAPPER_LOG=%LOG_DIR%\native_host_wrapper_windows_%TIMESTAMP%.log"
 set "STDERR_LOG=%LOG_DIR%\native_host_stderr_windows_%TIMESTAMP%.log"
 
+REM Tell the host where its logs live. The host bounds its own stderr and prunes old logs (util/log-limits.ts);
+REM it never deletes this process's own file. Nothing is deleted from this script: another bridge (second Chrome
+REM profile) may be writing to a file in the same folder.
+set "MCP_CHROME_LOG_DIR=%LOG_DIR%"
+set "MCP_CHROME_STDERR_LOG=%STDERR_LOG%"
+
 REM Initial logging
 echo Wrapper script called at %DATE% %TIME% > "%WRAPPER_LOG%"
 echo SCRIPT_DIR: %SCRIPT_DIR% >> "%WRAPPER_LOG%"

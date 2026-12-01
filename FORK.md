@@ -21,6 +21,9 @@ repository's GitHub releases (see the README); nothing is published to npm, wher
 | `serverInfo.version` is the bridge's package version | Lets a client tell which build it reaches; upstream hardcoded `1.0.0`. |
 | User-visible text in pt-BR: new `_locales/pt_BR`, `default_locale: 'pt_BR'`, translated hard-coded strings (popup, sidepanel, workflow builder, record-replay, inject scripts, native-server CLI) | Upstream defaulted to `zh_CN`, so any Chrome language without a locale (pt-BR included) showed Chinese. Code comments and the `*_zh.md` docs stay Chinese on purpose. Kept on purpose: Readability's ad/loading regexes (pt words appended) and the multilingual model-warmup texts. |
 | The quick-panel and element-picker content scripts clean up on a non-persisted `pagehide` instead of `unload` | `unload` is deprecated and many sites block it via Permissions-Policy. That logged one "Permissions policy violation: unload is not allowed" error per tab in chrome://extensions, and the listener also kept pages out of the back/forward cache. |
+| `GET /mcp` no longer pre-writes the SSE headers (`native-server/src/server/index.ts`) | Upstream set `Content-Type` and called `flushHeaders()` before handing the response to the transport, which writes its own headers. With the SDK's newer, hono-based transport that threw `ERR_HTTP_HEADERS_SENT` and printed a 9-line stack trace to stderr for every GET, and clients retry in a loop: on this machine that filled `%LOCALAPPDATA%\mcp-chrome-bridge\logs` with 10 GB in 3 months. The SSE stream never worked either (the standalone stream was closed at once). |
+| `forceCloseConnections: true` on the Fastify server (`native-server/src/server/index.ts`) | Now that `GET /mcp` keeps a real SSE stream open, the default `close()` waits for that stream forever (still waiting after 8 s in a stub test, immediate with the option), so the host would stay alive after Chrome disconnects. |
+| Log limits: `native-server/src/util/log-limits.ts`, and `run_host.bat` / `run_host.sh` export `MCP_CHROME_LOG_DIR` and `MCP_CHROME_STDERR_LOG` | The launchers write one `native_host_stderr_*.log` per start and nothing ever bounded or removed them. The host now caps what one process writes to stderr and prunes old logs at startup. `run_host.sh` no longer deletes everything past the newest 5 (that removed files a second running bridge still had open). Details below. |
 
 ## Extension id and keys
 
@@ -67,3 +70,24 @@ full path (register, doctor, host launched the way Chrome does) is what CI's ins
 
 `vue-tsc --noEmit` reports 133 errors that come from upstream (mostly in `tests/`). Compare against that baseline
 instead of expecting zero.
+
+## Logs
+
+The launchers log into `%LOCALAPPDATA%\mcp-chrome-bridge\logs` (Windows), `~/Library/Logs/mcp-chrome-bridge` (macOS)
+or `$XDG_STATE_HOME/mcp-chrome-bridge/logs` (Linux, default `~/.local/state`), one `native_host_wrapper_*` and one
+`native_host_stderr_*` file per start. Limits, all in `util/log-limits.ts` and tunable with environment variables
+(`0` turns a limit off):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `MCP_CHROME_LOG_MAX_MB` | 20 | One process writes at most this much to stderr. After that it logs one notice and drops the rest of that process's output (restart the bridge to log again). |
+| `MCP_CHROME_LOG_RETENTION_DAYS` | 14 | At startup, bridge log files older than this are deleted. |
+| `MCP_CHROME_LOG_RETENTION_MB` | 200 | At startup, the oldest bridge log files are deleted until the folder is under this total. |
+| `MCP_CHROME_LOG_VERBOSE` | off | `1` echoes the Claude / Codex child-process stderr line by line (it can contain prompts and page content). Real errors are logged either way. |
+
+Pruning runs 3 s after startup, in the background, and any failure of it is ignored. It only matches the launchers' own
+file names, directly inside the folder; links, junctions and everything else are left alone. It never touches a file
+modified in the last 2 hours (24 hours if the launcher did not pass `MCP_CHROME_STDERR_LOG`), and each running host
+refreshes its own file's modification time every 10 minutes, so the file of an idle bridge in the other Chrome profile
+is not taken for a dead one. On Windows, a file another process still has open cannot be deleted and is skipped.
+Nothing in the launchers, the limiter or the pruning writes to stdout (the native-messaging channel).

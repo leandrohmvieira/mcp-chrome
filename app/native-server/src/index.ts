@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import serverInstance from './server';
 import nativeMessagingHostInstance from './native-messaging-host';
+import { startLogMaintenance } from './util/log-limits';
+
+// Bound this process's stderr and prune old log files, in the background (see util/log-limits.ts).
+startLogMaintenance();
 
 try {
   serverInstance.setNativeHost(nativeMessagingHostInstance); // Server needs setNativeHost method

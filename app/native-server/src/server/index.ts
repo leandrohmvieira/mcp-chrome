@@ -52,7 +52,12 @@ export class Server {
   private agentChatService: AgentChatService;
 
   constructor() {
-    this.fastify = Fastify({ logger: SERVER_CONFIG.LOGGER_ENABLED });
+    // An open SSE stream (GET /mcp) never ends by itself. Without forceCloseConnections, close() waits for it
+    // forever and the host stays alive after Chrome disconnects.
+    this.fastify = Fastify({
+      logger: SERVER_CONFIG.LOGGER_ENABLED,
+      forceCloseConnections: true,
+    });
     this.agentStreamManager = new AgentStreamManager();
     this.agentChatService = new AgentChatService({
       engines: [new CodexEngine(), new ClaudeEngine()],
@@ -264,17 +269,16 @@ export class Server {
         return;
       }
 
-      reply.raw.setHeader('Content-Type', 'text/event-stream');
-      reply.raw.setHeader('Cache-Control', 'no-cache');
-      reply.raw.setHeader('Connection', 'keep-alive');
-      reply.raw.flushHeaders();
+      // The transport writes the SSE headers itself. Writing them here first made its own writeHead throw
+      // ERR_HTTP_HEADERS_SENT on every GET (one stack trace per call in stderr, and a stream that never worked).
+      reply.hijack();
 
       try {
         await transport.handleRequest(request.raw, reply.raw);
-        if (!reply.sent) {
-          reply.hijack();
-        }
       } catch (error) {
+        if (!reply.raw.headersSent) {
+          reply.raw.writeHead(HTTP_STATUS.INTERNAL_SERVER_ERROR);
+        }
         if (!reply.raw.writableEnded) {
           reply.raw.end();
         }

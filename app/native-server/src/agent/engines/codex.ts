@@ -12,6 +12,7 @@ import type { AgentMessage, RealtimeEvent } from '../types';
 import { AgentToolBridge } from '../tool-bridge';
 import { getProject } from '../project-service';
 import { getChromeMcpUrl } from '../../constant';
+import { isVerboseLogging } from '../../util/log-limits';
 
 type TodoListPhase = 'started' | 'update' | 'completed';
 
@@ -280,7 +281,7 @@ export class CodexEngine implements AgentEngine {
           stderrBuffer.splice(0, stderrBuffer.length - CodexEngine.MAX_STDERR_LINES);
         }
 
-        console.error('[CodexEngine][stderr]', text);
+        if (isVerboseLogging()) console.error('[CodexEngine][stderr]', text);
       });
 
       rl = readline.createInterface({ input: child.stdout });

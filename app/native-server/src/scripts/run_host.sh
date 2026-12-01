@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 
-# Configuration
-ENABLE_LOG_ROTATION="true"
-LOG_RETENTION_COUNT=5
-
 # Setup paths
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 NODE_SCRIPT="${SCRIPT_DIR}/index.js"
@@ -23,17 +19,16 @@ if ! mkdir -p "${LOG_DIR}" 2>/dev/null; then
     mkdir -p "${LOG_DIR}" 2>/dev/null || true
 fi
 
-# Log rotation
-if [ "${ENABLE_LOG_ROTATION}" = "true" ]; then
-    # Clean up old logs (both legacy _macos_ and new _unix_ naming)
-    ls -tp "${LOG_DIR}/native_host_wrapper_"* 2>/dev/null | tail -n +$((LOG_RETENTION_COUNT + 1)) | xargs -I {} rm -- {}
-    ls -tp "${LOG_DIR}/native_host_stderr_"* 2>/dev/null | tail -n +$((LOG_RETENTION_COUNT + 1)) | xargs -I {} rm -- {}
-fi
-
 # Logging setup
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 WRAPPER_LOG="${LOG_DIR}/native_host_wrapper_unix_${TIMESTAMP}.log"
 STDERR_LOG="${LOG_DIR}/native_host_stderr_unix_${TIMESTAMP}.log"
+
+# Old logs are NOT deleted here. A count-based "keep the newest N" removed files that a second running bridge
+# (another Chrome profile) still had open. The host prunes by age and total size and bounds its own stderr
+# (util/log-limits.ts); it needs to know where the logs are, and which file is its own.
+export MCP_CHROME_LOG_DIR="${LOG_DIR}"
+export MCP_CHROME_STDERR_LOG="${STDERR_LOG}"
 
 # Initial logging
 {
